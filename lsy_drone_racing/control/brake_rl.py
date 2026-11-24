@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 N_OBS = 26
 MAX_TILT_CMD = np.pi / 3
-MIN_HEIGHT = 0.15  # Training floor: lower counts as a crash
+MIN_HEIGHT = 0.10  # Training floor: lower counts as a crash
 STOP_VEL = 0.1
 STOP_ANG_VEL = 1.0
 STOP_COS_TILT = float(np.cos(np.deg2rad(5.0)))
