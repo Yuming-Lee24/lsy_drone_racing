@@ -7,7 +7,7 @@ capture, using an off-board controller that sends body rates.
 - **Part 1 (2026-11-30):** does the PR remove the pull back to level? Before vs. after, `cf1`.
 - **Part 2 (2026-12-13):** how well does the new rate mode track body rates, and what is the effect
   of the missing integral term and of the setpoint rate on the derivative term? PR head, `cf2`.
-  This answers points 2 and 3 of the review on 2026-12-04.
+  This addresses points 2 and 3 of the review on 2026-12-04 (point 3 only partially, see below).
 
 ## Common method
 
@@ -161,31 +161,56 @@ the steady-state error discussed above.
 
 ### Setpoint rate and the derivative kick (review point 3)
 
-The rate branch differentiates the setpoint (`kd_omega_rp * d(setpoint - gyro)/dt` at 500 Hz), so
-every setpoint update produces a torque kick of `kd_omega_rp * delta_setpoint / 2 ms`.
+The rate branch differentiates the setpoint error at 500 Hz (`kd_omega_rp * d(setpoint - gyro)/dt`,
+roll and pitch only), so on the controller tick where a new setpoint arrives the derivative term
+jumps by `kd_omega_rp * delta_setpoint / 2 ms`. With setpoints held between packets, this kick
+recurs once per packet.
 
-- 250 Hz setpoints are feasible over the radio: host loop median 4.0 ms, p99 4.5 ms.
-- In flight, the per-packet command change is dominated by noise, not by the trajectory: RMS
-  6.9 / 6.3 deg/s (roll / pitch) at 100 Hz and 6.4 / 5.8 deg/s at 250 Hz, of which the smooth part
-  is only 1.4 / 1.2 and 0.57 / 0.52 deg/s. The noise comes mainly from the velocity estimate: the
-  `diff` estimator differentiates the mocap position (0.6 mm noise), leaving ~1.3 cm/s of velocity
-  noise, which the position loop (`kd / (m g)` = 0.52 rad per m/s) and the attitude gain (`kp = 8`)
-  turn into ~3 deg/s of rate command (circle flight, 50 ms high-pass RMS; the measured command
-  noise is ~4 deg/s). The mocap attitude itself is much cleaner (0.05 deg, ~0.4 deg/s of command).
-- Hence each kick is about as large at 250 Hz as at 100 Hz (RMS ~1.1e4 torque units per packet),
-  and there are 2.5 times more of them. The high-frequency part of the onboard torque command
-  (command minus its 50 ms running mean, RMS) during the circle was 7145 / 6902 at 100 Hz and
-  8851 / 8248 at 250 Hz on roll / pitch, but only ~350 on yaw, which has no derivative term.
-- An offline closed-loop simulation with the PR's controller code (cffirmware bindings, smooth
-  sinusoidal setpoints, simplified rigid-body model) shows the expected behaviour when the command is
-  smooth: at 100 Hz the kick makes the peak torque ~5 times larger than without `kd_omega_rp` and
-  can saturate the ±32000 clamp for aggressive commands, while the rate-tracking error itself is
-  dominated by the zero-order-hold delay rather than by the kick.
+What the flights show:
 
-Conclusion: raising the setpoint rate does not remove the kick with a realistic off-board command,
-because the command is noisy. Computing the rate derivative on the measurement only, or low-pass
-filtering the setpoint before differentiating, would avoid it; sending faster only helps with
-smooth commands.
+- **250 Hz setpoints are feasible** over the Crazyradio: host loop median 4.0 ms, p99 4.5 ms.
+- **The per-packet change of a realistic off-board command is dominated by noise**, not by the
+  trajectory (circle flights): RMS 6.9 / 6.3 deg/s (roll / pitch) at 100 Hz and 6.4 / 5.8 deg/s at
+  250 Hz, of which the smooth part (50 ms moving average) is only 1.4 / 1.2 and 0.57 / 0.52 deg/s.
+  The noise comes mainly from the velocity estimate: the `diff` estimator differentiates the mocap
+  position (0.6 mm noise), leaving ~1.3 cm/s of velocity noise, which the position loop
+  (`kd / (m g)` = 0.52 rad per m/s) and the attitude gain (`kp = 8`) turn into ~3 deg/s of rate
+  command (50 ms high-pass RMS; the measured command noise is ~4 deg/s). The mocap attitude itself
+  is much cleaner (0.05 deg, ~0.4 deg/s of command).
+
+What follows from the firmware formula (computed from the measured commands, not measured
+directly): with these per-packet changes, each kick is about `200 * 0.11 rad/s / 0.002 s` ~ 1.1e4
+torque units RMS at both 100 Hz and 250 Hz (out of a ±32000 clamp), and at 250 Hz there are 2.5
+times as many. Sending faster therefore does not shrink the kick for a noisy command; it only
+shrinks the part caused by the smooth trajectory.
+
+What the flights cannot show:
+
+- The kick itself and its effect on motors and rate tracking. It lasts one 2 ms controller tick,
+  while the onboard logs sample every 10 ms, so it is caught only occasionally, and at a sampling
+  phase relative to packet arrival that differs between 100 Hz and 250 Hz setpoints.
+- The logged torque command mixes the kick with the proportional term, which passes command and
+  gyro noise straight through (`kw * 6.5 deg/s` ~ 2300 alone), and with the gyro part of the
+  derivative term. Its high-frequency content (roll / pitch, circle: 7145 / 6902 at 100 Hz,
+  8851 / 8248 at 250 Hz) therefore cannot be attributed to the kick, and the much lower value on
+  yaw (~350, no derivative term) is not a clean comparison either, because yaw also has a lower
+  `kw` and a ~7 times less noisy command.
+
+An offline closed-loop simulation with the PR's controller code (cffirmware bindings, simplified
+rigid-body model with motor lag and gyro filter, smooth sinusoidal setpoints) gives the expected
+picture for a noise-free command: at 100 Hz the kick makes the peak torque ~5 times larger than
+with `kd_omega_rp = 0` and can saturate the clamp for aggressive commands (3 rad/s at 2 Hz: 7.9 %
+of the time), 250 Hz reduces it by ~2.5 times, while the rate-tracking error is dominated by the
+zero-order-hold delay rather than by the kick. These are simulation results only.
+
+Summary for point 3: the kick exists by construction and, with a realistic noisy off-board command,
+does not get smaller with a higher setpoint rate. Whether it matters in practice is not resolved by
+these flights. Two experiments would address it: (1) the same circle at 100 Hz with
+`kd_omega_rp = 200` and `0` (rate-tracking error and torque noise with and without the derivative
+term), and (2) an open-loop smooth sinusoidal rate command at 100 Hz and 250 Hz with
+`kd_omega_rp = 200` (only the per-packet step changes). Computing the derivative on the gyro only,
+or low-pass filtering the setpoint before differentiating, would remove the kick regardless of the
+setpoint rate.
 
 ## Files
 
