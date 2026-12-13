@@ -137,6 +137,16 @@ anti-windup and a reset on mode switch) would be worth considering for the rate 
 
 ### Trajectory tracking
 
+Circle, 100 Hz setpoints:
+
+![circle 100 Hz](after_circle_100hz_20261213_123207_tracking.png)
+
+Circle, 250 Hz setpoints:
+
+![circle 250 Hz](after_circle_250hz_20261213_123301_tracking.png)
+
+Lissajous, 100 Hz setpoints:
+
 ![lissajous](after_lissajous_100hz_20261213_123351_tracking.png)
 
 | Flight | Position error xy RMS / max | Rate error RMS roll / pitch / yaw [deg/s] |
@@ -146,8 +156,8 @@ anti-windup and a reset on mode switch) would be worth considering for the rate 
 | lissajous 100 Hz | 2.8 / 4.5 cm | 9.4 / 9.1 / 8.1 |
 
 The z error is ~5 cm RMS in all flights, a steady offset of the off-board position loop (also seen
-in Part 1). Figures for both circles: `after_circle_100hz_20261213_123207_tracking.png`,
-`after_circle_250hz_20261213_123301_tracking.png`.
+in Part 1). In all three figures the commanded yaw rate stays 5-12 deg/s above the measured one,
+the steady-state error discussed above.
 
 ### Setpoint rate and the derivative kick (review point 3)
 
