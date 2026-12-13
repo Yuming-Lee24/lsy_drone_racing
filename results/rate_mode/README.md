@@ -167,8 +167,11 @@ every setpoint update produces a torque kick of `kd_omega_rp * delta_setpoint / 
 - 250 Hz setpoints are feasible over the radio: host loop median 4.0 ms, p99 4.5 ms.
 - In flight, the per-packet command change is dominated by noise, not by the trajectory: RMS
   6.9 / 6.3 deg/s (roll / pitch) at 100 Hz and 6.4 / 5.8 deg/s at 250 Hz, of which the smooth part
-  is only 1.4 / 1.2 and 0.57 / 0.52 deg/s. The noise comes from the mocap attitude amplified by the
-  attitude gain (0.5 deg of attitude noise is ~4 deg/s of rate command at `kp = 8`).
+  is only 1.4 / 1.2 and 0.57 / 0.52 deg/s. The noise comes mainly from the velocity estimate: the
+  `diff` estimator differentiates the mocap position (0.6 mm noise), leaving ~1.3 cm/s of velocity
+  noise, which the position loop (`kd / (m g)` = 0.52 rad per m/s) and the attitude gain (`kp = 8`)
+  turn into ~3 deg/s of rate command (circle flight, 50 ms high-pass RMS; the measured command
+  noise is ~4 deg/s). The mocap attitude itself is much cleaner (0.05 deg, ~0.4 deg/s of command).
 - Hence each kick is about as large at 250 Hz as at 100 Hz (RMS ~1.1e4 torque units per packet),
   and there are 2.5 times more of them. The high-frequency part of the onboard torque command
   (command minus its 50 ms running mean, RMS) during the circle was 7145 / 6902 at 100 Hz and
